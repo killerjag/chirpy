@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync/atomic"
 )
 
@@ -22,6 +24,7 @@ func main() {
 	mux.HandleFunc("GET /api/healthz", handlerReadiness)
 	mux.HandleFunc("GET /admin/metrics", cfg.handlerMetrics)
 	mux.HandleFunc("POST /admin/reset", cfg.handlerReset)
+	mux.HandleFunc("POST /api/validate_chirp", validateChirp)
 
 	srv := &http.Server{
 		Addr:    ":" + port,
@@ -54,4 +57,66 @@ func (cfg *apiConfig) handlerMetrics(w http.ResponseWriter, req *http.Request) {
 func (cfg *apiConfig) handlerReset(w http.ResponseWriter, req *http.Request) {
 	cfg.fileserverHits.Store(0)
 	w.WriteHeader(http.StatusOK)
+}
+
+func validateChirp(w http.ResponseWriter, req *http.Request) {
+	type chirp struct {
+		Body string `json:"body"`
+	}
+
+	decoder := json.NewDecoder(req.Body)
+	chirpToVal := chirp{}
+	err := decoder.Decode(&chirpToVal)
+	if err != nil {
+		log.Printf("Error decoding chirp: %s\n", err)
+		w.WriteHeader(500)
+		return
+	}
+
+	if len(chirpToVal.Body) > 140 {
+		type error struct {
+			Error string `json:"error"`
+		}
+		respBody := error{
+			Error: "Chirp is too long",
+		}
+		data, err := json.Marshal(respBody)
+		if err != nil {
+			log.Printf("Error marshalling json: %s\n", err)
+			w.WriteHeader(500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		w.Write(data)
+		return
+	}
+
+	type cleaned struct {
+		CleanedBody string `json:"cleaned_body"`
+	}
+	respBody := cleaned{
+		CleanedBody: cleanChirp(chirpToVal.Body),
+	}
+	data, err := json.Marshal(respBody)
+	if err != nil {
+		log.Printf("Error marshalling json: %s\n", err)
+		w.WriteHeader(500)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	w.Write(data)
+}
+
+func cleanChirp(chirp string) string {
+	words := strings.Split(chirp, " ")
+	for i := 0; i < len(words); i++ {
+		lower := strings.ToLower(words[i])
+		if lower == "kerfuffle" || lower == "sharbert" || lower == "fornax" {
+			words[i] = "****"
+		}
+	}
+	result := strings.Join(words, " ")
+	return result
 }

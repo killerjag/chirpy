@@ -1,0 +1,13 @@
+GET http://localhost:8080/app/
+
+####
+
+GET http://localhost:8080/api/healthz
+
+####
+
+GET http://localhost:8080/admin/metrics
+
+####
+
+POST http://localhost:8080/api/validate_chirp
